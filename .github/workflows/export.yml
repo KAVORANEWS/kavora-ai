@@ -1,0 +1,35 @@
+name: Publish model to the web app
+on:
+  workflow_dispatch:
+    inputs:
+      name:  { description: "Model folder name", default: "kavora-small" }
+      label: { description: "Label shown in the app", default: "Kavora Small" }
+permissions: { contents: write, pages: write, id-token: write }
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      KAGGLE_USERNAME: ${{ vars.KAGGLE_USERNAME }}
+      KAI_INGEST_TOKEN: ${{ secrets.KAI_INGEST_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q -r requirements.txt kaggle
+      - name: Download latest checkpoint
+        run: kaggle datasets download "$KAGGLE_USERNAME/kavora-ai-ckpt" -p ckpt --unzip -q && ls -la ckpt
+      - name: Export ONNX (int8) for transformers.js
+        run: |
+          python export/export_onnx.py ckpt /tmp/model
+          rm -rf "web/models/${{ inputs.name }}" && mkdir -p "web/models/${{ inputs.name }}/onnx"
+          cp /tmp/model/*.json "web/models/${{ inputs.name }}/" && cp /tmp/model/onnx/model_quantized.onnx "web/models/${{ inputs.name }}/onnx/"
+          python tools/models_index.py "${{ inputs.name }}" "${{ inputs.label }}"
+      - name: Commit
+        run: |
+          git config user.name "Kavora AI bot"; git config user.email "KavoraNewsofficial@gmail.com"
+          git add web/models && git commit -m "model: ${{ inputs.name }} $(python -c "import json;print('step',json.load(open('web/models/${{ inputs.name }}/kavora.json')).get('step'))")" && git push || echo "no change"
+  pages:
+    needs: export
+    uses: ./.github/workflows/pages.yml

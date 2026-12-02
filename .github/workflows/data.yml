@@ -1,0 +1,37 @@
+name: Build training data → Kaggle
+on:
+  workflow_dispatch:
+    inputs:
+      c4_shards: { description: "mC4 Sinhala shards (0-64)", default: "64" }
+      en_files:  { description: "FineWeb-Edu parquet files", default: "2" }
+      vocab:     { description: "Tokenizer vocab size", default: "16384" }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      KAGGLE_USERNAME: ${{ vars.KAGGLE_USERNAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q numpy pyarrow tokenizers kaggle
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h /
+      - name: Download, clean, train tokenizer, tokenize
+        run: python data/prepare.py --out /tmp/kavora-ai-data --cache /tmp/cache --si-c4-shards ${{ inputs.c4_shards }} --en-files ${{ inputs.en_files }} --vocab ${{ inputs.vocab }}
+      - name: Upload to Kaggle (private dataset)
+        run: |
+          cd /tmp/kavora-ai-data && ls -la && cat meta.json | head -40
+          python - <<'PY'
+          import json, os
+          json.dump({"title": "kavora-ai-data", "id": f"{os.environ['KAGGLE_USERNAME']}/kavora-ai-data", "licenses": [{"name": "other"}]}, open("dataset-metadata.json", "w"))
+          PY
+          if kaggle datasets status "$KAGGLE_USERNAME/kavora-ai-data" 2>/dev/null | grep -qi ready; then
+            kaggle datasets version -p . -m "data build ${{ github.run_id }}" -r tar -q
+          else
+            kaggle datasets create -p . -r tar -q
+          fi
+      - uses: actions/upload-artifact@v4
+        with: { name: tokenizer, path: /tmp/kavora-ai-data/tokenizer }

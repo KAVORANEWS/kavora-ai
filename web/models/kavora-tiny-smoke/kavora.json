@@ -1,0 +1,9 @@
+{
+ "step": 600,
+ "tokens": 1228800,
+ "size": "tiny",
+ "run": "smoke",
+ "time": 1796224342.497134,
+ "params": 1475200,
+ "size_mb": 2.6
+}

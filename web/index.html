@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="si">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Kavora AI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2310131a'/%3E%3Cpath d='M18 14v36M18 32l20-18M24 27l16 23' stroke='%237c9cff' stroke-width='6' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='47' cy='18' r='5' fill='%2337d9b5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="loginForm" class="card login-card">
+    <div class="brand big"><span class="logo">K</span> Kavora <b>AI</b></div>
+    <p class="muted">අපේම සිංහල + English AI model එක · Private studio</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <aside class="side">
+    <div class="brand"><span class="logo">K</span> Kavora <b>AI</b></div>
+    <nav>
+      <a data-page="chat" class="active">💬 <span>Chat</span></a>
+      <a data-page="train">📈 <span>Training</span></a>
+      <a data-page="models">🧠 <span>Models</span></a>
+      <a data-page="teach">🎓 <span>Teach</span></a>
+    </nav>
+    <div id="chatList" class="chat-list"></div>
+    <div class="side-foot"><span id="who" class="muted small"></span><button id="logout" class="btn ghost small">Sign out</button></div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div id="toast" class="toast"></div>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

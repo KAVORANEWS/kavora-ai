@@ -1,0 +1,14 @@
+{
+ "models": [
+  {
+   "name": "kavora-tiny-smoke",
+   "label": "Kavora Tiny (pipeline test)",
+   "params": 1475200,
+   "size_mb": 2.6,
+   "step": 600,
+   "tokens": 1228800,
+   "smoke": true,
+   "note": "CPU smoke test \u2014 4 min on sandbox CPU, proves the pipeline works"
+  }
+ ]
+}

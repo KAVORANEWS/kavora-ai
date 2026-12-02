@@ -1,0 +1,8 @@
+numpy
+pyarrow
+tokenizers>=0.20
+transformers>=4.45
+safetensors
+onnx
+onnxruntime
+onnxscript

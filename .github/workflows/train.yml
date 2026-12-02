@@ -1,0 +1,67 @@
+name: Train on Kaggle GPU
+# Starts / continues the Kaggle training kernel. Each Kaggle session runs ≤ 11.5 h, saves a checkpoint, and this
+# workflow (every 2 h once a kernel exists, or on demand) moves the checkpoint into a dataset and starts the next session until done.
+on:
+  workflow_dispatch:
+    inputs:
+      action: { description: "start | continue | status", default: "continue" }
+      steps:  { description: "Total training steps", default: "30000" }
+      run_name: { description: "Run name", default: "kavora-small-v1" }
+  schedule:
+    - cron: "23 */2 * * *"
+concurrency: { group: kaggle-train, cancel-in-progress: false }
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      KAGGLE_USERNAME: ${{ vars.KAGGLE_USERNAME }}
+      KAI_INGEST_TOKEN: ${{ secrets.KAI_INGEST_TOKEN }}
+      STEPS: ${{ inputs.steps || vars.KAI_STEPS || '30000' }}
+      RUN: ${{ inputs.run_name || vars.KAI_RUN || 'kavora-small-v1' }}
+      ACTION: ${{ inputs.action || 'continue' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q kaggle
+      - name: Decide
+        id: d
+        run: |
+          ST=$(kaggle kernels status "$KAGGLE_USERNAME/kavora-ai-train" 2>&1 || true); echo "$ST"
+          if echo "$ST" | grep -qiE "RUNNING|QUEUED"; then echo "kernel busy"; echo "go=0" >> $GITHUB_OUTPUT; exit 0; fi
+          if [ "$ACTION" = "status" ]; then echo "go=0" >> $GITHUB_OUTPUT; exit 0; fi
+          if echo "$ST" | grep -qiE "COMPLETE|ERROR|CANCEL"; then echo "had=1" >> $GITHUB_OUTPUT
+          elif [ "${{ github.event_name }}" = "schedule" ]; then echo "no training kernel yet"; echo "go=0" >> $GITHUB_OUTPUT; exit 0; fi
+          echo "go=1" >> $GITHUB_OUTPUT
+      - name: Collect previous session (checkpoint → dataset, replay offline metrics)
+        if: steps.d.outputs.go == '1' && steps.d.outputs.had == '1' && env.ACTION != 'start'
+        id: c
+        run: |
+          mkdir -p prev && kaggle kernels output "$KAGGLE_USERNAME/kavora-ai-train" -p prev -q || true
+          tail -n 30 prev/out/train.log 2>/dev/null || tail -c 3000 prev/*.log || true
+          if [ -f prev/out/OFFLINE ] && [ -f prev/out/metrics.jsonl ]; then python tools/replay_metrics.py prev/out/metrics.jsonl; fi
+          OLD=-1
+          if kaggle datasets status "$KAGGLE_USERNAME/kavora-ai-ckpt" 2>/dev/null | grep -qi ready; then
+            kaggle datasets download "$KAGGLE_USERNAME/kavora-ai-ckpt" -f trainer_state.json -p old -q 2>/dev/null && (cd old; [ -f trainer_state.json.zip ] && unzip -o -q trainer_state.json.zip || true)
+            [ -f old/trainer_state.json ] && OLD=$(python -c "import json;print(json.load(open('old/trainer_state.json'))['step'])")
+          fi
+          if [ -f prev/out/checkpoint/trainer_state.json ]; then
+            cat prev/out/checkpoint/trainer_state.json; STEP=$(python -c "import json;print(json.load(open('prev/out/checkpoint/trainer_state.json'))['step'])")
+            echo "step=$STEP" >> $GITHUB_OUTPUT
+            if [ "$STEP" -le "$OLD" ]; then echo "no progress since last session (step $STEP) — stopping auto-continue"; echo "stop=1" >> $GITHUB_OUTPUT; exit 0; fi
+            cd prev/out/checkpoint
+            python -c "import json,os;json.dump({'title':'kavora-ai-ckpt','id':os.environ['KAGGLE_USERNAME']+'/kavora-ai-ckpt','licenses':[{'name':'other'}]},open('dataset-metadata.json','w'))"
+            if kaggle datasets status "$KAGGLE_USERNAME/kavora-ai-ckpt" 2>/dev/null | grep -qi ready; then kaggle datasets version -p . -m "step $STEP" -q; else kaggle datasets create -p . -q; fi
+            for i in $(seq 1 40); do S=$(kaggle datasets status "$KAGGLE_USERNAME/kavora-ai-ckpt" 2>&1); echo "$S"; echo "$S" | grep -qi ready && break; sleep 30; done
+          elif [ "${{ github.event_name }}" = "schedule" ]; then echo "previous session saved no checkpoint — not restarting automatically"; echo "stop=1" >> $GITHUB_OUTPUT; fi
+      - name: Start next session
+        if: steps.d.outputs.go == '1' && steps.c.outputs.stop != '1'
+        run: |
+          STEP=${{ steps.c.outputs.step || '0' }}
+          if [ "$STEP" -ge "$STEPS" ]; then echo "training finished at step $STEP 🎉 — run 'Publish model to the web app'"; exit 0; fi
+          HAS=$(kaggle datasets status "$KAGGLE_USERNAME/kavora-ai-ckpt" 2>/dev/null | grep -qi ready && echo 1 || echo 0)
+          EXTRA=""; [ "$ACTION" = "start" ] && HAS=0
+          python kaggle/build_kernel.py /tmp/kernel --user "$KAGGLE_USERNAME" --steps "$STEPS" --run-name "$RUN" $([ "$HAS" = "0" ] && echo --no-ckpt) --internet
+          kaggle kernels push -p /tmp/kernel
